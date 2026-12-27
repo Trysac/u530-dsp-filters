@@ -9,4 +9,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added `Biquad` cookbook filters, `magnitude_db`, a ramped `Equalizer`, a polyphase `Resampler` and `FilterError`.
 - Initial project structure from the factory utility template.

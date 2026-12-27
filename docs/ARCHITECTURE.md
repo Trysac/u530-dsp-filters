@@ -1,30 +1,9 @@
 # Architecture
 
-## Purpose
+One public header, `include/trysac/dsp_filters/filters.hpp`, and one implementation, `src/filters.cpp`.
 
-`dsp-filters` is a small, dependency-free C++20 library: Biquad filters, a parametric equalizer and a polyphase resampler for audio, tested against their exact frequency response
-
-## Shape
-
-```text
-caller code --> include/trysac/dsp_filters/*.hpp (namespace trysac::dsp_filters)
-                    |
-                    +-- src/*.cpp: pure functions; no I/O, no global mutable state
-                    +-- anonymous-namespace helpers and private headers under src/ (optional)
-```
-
-- **Public API**: every declaration of the public headers under `include/`. Code in `src/` and in
-  anonymous namespaces may change without a major version.
-- **Errors**: invalid input throws a `std::invalid_argument` subclass of the library (such as
-  `BlankInputError`) documented with `@throws`. The library never prints or exits.
-- **Side effects**: none. If a feature needs I/O, accept a `std::istream&`, a `std::span` or a small
-  interface instead of opening resources, and record the choice in an ADR.
-
-## Quality contract
-
-`scripts/check.cmake` is the single definition of the gates; `fabrica.json` tells the factory and
-CI how to run it. See [TESTING.md](TESTING.md).
-
-## Decisions
-
-Architecture decisions are recorded in [decisions/](decisions/) as numbered ADRs.
+- `Biquad` computes Audio EQ Cookbook coefficients normalized by a0 and filters in transposed direct form II with double state. State values whose magnitude is below 1e-30 are set to zero, so silence does not stay in subnormal numbers.
+- `magnitude_db` evaluates H(e^jw) with complex arithmetic.
+- `Equalizer` runs bands in series. `set_band` interpolates linearly between coefficient sets over `ramp_samples`. If an interpolated set is not stable, the band jumps to its target and the ramp ends.
+- `Resampler` reduces in/out rates by their gcd and uses one Blackman-Harris windowed-sinc prototype with cutoff 0.45 of the lower rate. It evaluates only the taps needed for each output (polyphase) and keeps only the input history it needs.
+- Limits: reduced factors up to 4096, blocks up to 4194304 samples, 1 to 64 bands, gain within 100 dB. All errors are `FilterError` with a stable `code()`.
