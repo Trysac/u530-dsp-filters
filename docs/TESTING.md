@@ -4,33 +4,24 @@
 
 ```sh
 cmake -P scripts/check.cmake -- tests   # Catch2 tests under llvm-cov
-cmake -P scripts/check.cmake            # every gate, as CI and the factory run it
+cmake -P scripts/check.cmake            # every gate, as CI runs it
 ```
+
+## Test file
+
+All tests are in `tests/filters_test.cpp`, linked into one Catch2 executable. They cover:
+
+- Biquad designs: lowpass and the other designs compared with the Audio EQ Cookbook formulas (`lowpass equals the Audio EQ Cookbook`, `other designs equal the cookbook`).
+- Validation: invalid frequency, sample rate, Q and gain throw `FilterError` (`invalid parameters throw FilterError`, `a frequency of sample_rate / 2 or more throws`, `q <= 0 throws`).
+- Response: `magnitude_db` of the lowpass is -3.01 dB at 1000 Hz; peaking filter gives +6 dB within 0.05 dB (`magnitude_db of the low-pass is -3.01`, `peaking +6 dB at 1000 Hz is 6 dB louder`).
+- Streaming: one block equals ten smaller blocks (`one block equals ten smaller blocks`).
+- Denormal flushing: tiny state values become zero (`tiny values become zero in the state`).
+- Accessors and stability: `biquad accessors and validation`, and `stable_for_random_parameters`, which checks pole magnitudes for 1000 random designs with a fixed seed.
+- Equalizer: ramp step size, pass-through and immediate mode, error cases, reaching the target after the ramp, and bounded output between extreme designs.
+- Resampler: ratio reduction to 147/160, latency, sample count, signal-to-noise ratio over 80 dB, streaming equivalence, reset, other ratios, error cases, and `output_count` matching the actual output.
+- `timing comparison prints numbers`, tagged `[.benchmark]`: prints timings of the biquad and a direct form I loop and asserts nothing.
 
 ## Policy
 
-- Line coverage of the library (`include/` and `src/`, measured by llvm-cov) must stay
-  at or above 80 %; the gate fails below it.
-- Tests exercise the public API. They assert every observable effect: returned values, thrown
-  exceptions (`CHECK_THROWS_MATCHES`) and their messages.
-- Property tests draw inputs with Catch2 generators (`GENERATE(take(200, random(...)))`) and
-  state invariants such as idempotence or round trips; the test run fixes the random seed.
-- Each bug fix starts with a failing test that reproduces it.
-- Tests are deterministic: no network, no wall clock, no dependence on test order.
-
-## Tiers
-
-- Local tier (every gate run, coverage measured here): unit and property tests, plus conformance
-  on small fixtures kept in the repository.
-- CI tier: conformance that needs an external tool or a download. Tag the test case with
-  `[conformance]` (`TEST_CASE("name", "[conformance]")`); the local run filters the tag out
-  (`~[conformance]`) unless `FABRICA_CI=1`, while the lint gate always compiles it. The CI
-  `conformance` job sets `FABRICA_CI=1` and runs the full suite. Tools are installed by the
-  optional `ci/conformance-setup.sh` (bash, CI only; verify every download against a pinned
-  SHA-256), and tests `SKIP()` cleanly when their tool is missing.
-
-## Layout
-
-Tests live in `tests/`, one `*_test.cpp` file per area, all linked into one Catch2 executable.
-Fixtures and golden files go in `tests/fixtures/` (never compiled); tests open them relative to
-the repository root, the working directory of the test run.
+- Tests use only the public API and are deterministic: no network, no wall-clock assertions, fixed random seed.
+- Line coverage of the library is measured by llvm-cov, and the gate enforces the configured threshold.
