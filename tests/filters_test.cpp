@@ -1,4 +1,3 @@
-// NOLINTBEGIN(readability-uppercase-literal-suffix,cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,readability-math-missing-parentheses,bugprone-signed-bitwise,readability-isolate-declaration,readability-trailing-comma,bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
@@ -10,7 +9,6 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
-#include <random>
 #include <span>
 #include <string>
 #include <vector>
@@ -23,10 +21,29 @@ namespace {
 
 constexpr double kPi = std::numbers::pi;
 
+// Deterministic SplitMix64: reproducible random parameters without a std engine seed.
+class SplitMix64 {
+ public:
+  explicit SplitMix64(std::uint64_t seed) : state_(seed) {}
+
+  std::uint64_t next() {
+    state_ += 0x9E3779B97F4A7C15ULL;
+    std::uint64_t z = state_;
+    z = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27U)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31U);
+  }
+
+  double unit() { return static_cast<double>(next() >> 11U) / 9007199254740992.0; }
+
+ private:
+  std::uint64_t state_;
+};
+
 std::vector<float> sine(std::size_t n, double freq, double rate, double amp) {
   std::vector<float> v(n);
   for (std::size_t i = 0; i < n; ++i) {
-    v[i] = static_cast<float>(amp * std::sin(2.0 * kPi * freq * static_cast<double>(i) / rate));
+    v.at(i) = static_cast<float>(amp * std::sin(2.0 * kPi * freq * static_cast<double>(i) / rate));
   }
   return v;
 }
@@ -34,7 +51,7 @@ std::vector<float> sine(std::size_t n, double freq, double rate, double amp) {
 double rms(const std::vector<float>& v, std::size_t from, std::size_t count) {
   double s = 0.0;
   for (std::size_t i = from; i < from + count; ++i) {
-    s += static_cast<double>(v[i]) * static_cast<double>(v[i]);
+    s += static_cast<double>(v.at(i)) * static_cast<double>(v.at(i));
   }
   return std::sqrt(s / static_cast<double>(count));
 }
@@ -43,17 +60,20 @@ bool near(double a, double b) { return std::fabs(a - b) < 1e-12; }
 
 // Prints how long the biquad takes against a plain direct form I loop. Asserts nothing.
 void print_timing() {
-  std::vector<float> a = sine(1 << 20, 1000.0, 48000.0, 0.5);
+  std::vector<float> a = sine(std::size_t{1} << 20U, 1000.0, 48000.0, 0.5);
   std::vector<float> b = a;
   const df::Coefficients c = df::Biquad::lowpass(48000, 1000, 0.7071);
   df::Biquad f(c);
   const auto t0 = std::chrono::steady_clock::now();
   f.process(a);
   const auto t1 = std::chrono::steady_clock::now();
-  double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  double x1 = 0.0;
+  double x2 = 0.0;
+  double y1 = 0.0;
+  double y2 = 0.0;
   for (float& s : b) {
     const double x = s;
-    const double y = c.b0 * x + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
+    const double y = (c.b0 * x) + (c.b1 * x1) + (c.b2 * x2) - (c.a1 * y1) - (c.a2 * y2);
     x2 = x1;
     x1 = x;
     y2 = y1;
@@ -68,14 +88,16 @@ void print_timing() {
 using Design3 = std::function<df::Coefficients(double, double, double)>;
 
 std::vector<Design3> designs() {
-  return {df::Biquad::lowpass,
-          df::Biquad::highpass,
-          df::Biquad::bandpass,
-          df::Biquad::notch,
-          df::Biquad::allpass,
-          [](double s, double f, double q) { return df::Biquad::peaking(s, f, q, 6.0); },
-          [](double s, double f, double q) { return df::Biquad::low_shelf(s, f, q, 6.0); },
-          [](double s, double f, double q) { return df::Biquad::high_shelf(s, f, q, 6.0); }};
+  return {
+      df::Biquad::lowpass,
+      df::Biquad::highpass,
+      df::Biquad::bandpass,
+      df::Biquad::notch,
+      df::Biquad::allpass,
+      [](double s, double f, double q) { return df::Biquad::peaking(s, f, q, 6.0); },
+      [](double s, double f, double q) { return df::Biquad::low_shelf(s, f, q, 6.0); },
+      [](double s, double f, double q) { return df::Biquad::high_shelf(s, f, q, 6.0); },
+  };
 }
 
 }  // namespace
@@ -113,18 +135,18 @@ TEST_CASE("other designs equal the cookbook", "[biquad]") {
   CHECK(near(ap.b2, (1.0 + alpha) / a0));
   const double a = std::pow(10.0, 3.0 / 40.0);
   const df::Coefficients pk = df::Biquad::peaking(44100, 2000, 1.5, 3.0);
-  const double pa0 = 1.0 + alpha / a;
-  CHECK(near(pk.b0, (1.0 + alpha * a) / pa0));
-  CHECK(near(pk.a2, (1.0 - alpha / a) / pa0));
+  const double pa0 = 1.0 + (alpha / a);
+  CHECK(near(pk.b0, (1.0 + (alpha * a)) / pa0));
+  CHECK(near(pk.a2, (1.0 - (alpha / a)) / pa0));
   const double t = 2.0 * std::sqrt(a) * alpha;
   const df::Coefficients ls = df::Biquad::low_shelf(44100, 2000, 1.5, 3.0);
-  const double la0 = (a + 1.0) + (a - 1.0) * cs + t;
-  CHECK(near(ls.b0, a * ((a + 1.0) - (a - 1.0) * cs + t) / la0));
-  CHECK(near(ls.a1, -2.0 * ((a - 1.0) + (a + 1.0) * cs) / la0));
+  const double la0 = (a + 1.0) + ((a - 1.0) * cs) + t;
+  CHECK(near(ls.b0, a * (((a + 1.0) - ((a - 1.0) * cs)) + t) / la0));
+  CHECK(near(ls.a1, -2.0 * (((a - 1.0) + ((a + 1.0) * cs))) / la0));
   const df::Coefficients hs = df::Biquad::high_shelf(44100, 2000, 1.5, 3.0);
-  const double ha0 = (a + 1.0) - (a - 1.0) * cs + t;
-  CHECK(near(hs.b0, a * ((a + 1.0) + (a - 1.0) * cs + t) / ha0));
-  CHECK(near(hs.a2, ((a + 1.0) - (a - 1.0) * cs - t) / ha0));
+  const double ha0 = ((a + 1.0) - ((a - 1.0) * cs)) + t;
+  CHECK(near(hs.b0, a * (((a + 1.0) + ((a - 1.0) * cs)) + t) / ha0));
+  CHECK(near(hs.a2, (((a + 1.0) - ((a - 1.0) * cs)) - t) / ha0));
 }
 
 TEST_CASE("invalid parameters throw FilterError", "[biquad]") {
@@ -182,11 +204,11 @@ TEST_CASE("peaking +6 dB at 1000 Hz is 6 dB louder", "[biquad]") {
 
 TEST_CASE("tiny values become zero in the state", "[biquad]") {
   df::Biquad f(df::Biquad::lowpass(48000, 1000, 0.7071));
-  std::vector<float> block(48000, 0.0f);
-  block[0] = 1.0f;
+  std::vector<float> block(48000, 0.0F);
+  block.at(0) = 1.0F;
   for (int i = 0; i < 10; ++i) {
     f.process(block);
-    block.assign(48000, 0.0f);
+    block.assign(48000, 0.0F);
   }
   CHECK(std::fpclassify(f.z1()) == FP_ZERO);
   CHECK(std::fpclassify(f.z2()) == FP_ZERO);
@@ -194,9 +216,9 @@ TEST_CASE("tiny values become zero in the state", "[biquad]") {
 
 TEST_CASE("biquad accessors and validation", "[biquad]") {
   df::Biquad f;
-  CHECK(f.process_sample(0.25f) == 0.25f);
+  CHECK(f.process_sample(0.25F) == 0.25F);
   f.set_coefficients(df::Biquad::lowpass(48000, 1000, 1.0));
-  static_cast<void>(f.process_sample(1.0f));
+  static_cast<void>(f.process_sample(1.0F));
   CHECK(f.z1() != 0.0);
   f.reset();
   CHECK(f.z1() == 0.0);
@@ -211,15 +233,15 @@ TEST_CASE("biquad accessors and validation", "[biquad]") {
 }
 
 TEST_CASE("stable_for_random_parameters", "[biquad]") {
-  std::mt19937_64 rng(12345);
-  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  constexpr std::uint64_t kSeed = 12345U;
+  SplitMix64 rng(kSeed);
   for (int i = 0; i < 1000; ++i) {
-    const double rate = 8000.0 + unit(rng) * 184000.0;
-    const double freq = 10.0 + unit(rng) * (0.499 * rate - 10.0);
-    const double q = 0.1 + unit(rng) * 9.9;
-    const double gain = -24.0 + unit(rng) * 48.0;
+    const double rate = 8000.0 + (rng.unit() * 184000.0);
+    const double freq = 10.0 + (rng.unit() * ((0.499 * rate) - 10.0));
+    const double q = 0.1 + (rng.unit() * 9.9);
+    const double gain = -24.0 + (rng.unit() * 48.0);
     df::Coefficients c;
-    switch (rng() % 8) {
+    switch (rng.next() % 8U) {
       case 0:
         c = df::Biquad::lowpass(rate, freq, q);
         break;
@@ -245,7 +267,7 @@ TEST_CASE("stable_for_random_parameters", "[biquad]") {
         c = df::Biquad::high_shelf(rate, freq, q, gain);
         break;
     }
-    const std::complex<double> disc = std::sqrt(std::complex<double>(c.a1 * c.a1 - 4.0 * c.a2, 0.0));
+    const std::complex<double> disc = std::sqrt(std::complex<double>((c.a1 * c.a1) - (4.0 * c.a2), 0.0));
     const std::complex<double> p1 = (-c.a1 + disc) / 2.0;
     const std::complex<double> p2 = (-c.a1 - disc) / 2.0;
     CHECK(std::abs(p1) < 1.0);
@@ -262,11 +284,11 @@ TEST_CASE("equalizer ramps without large steps", "[equalizer]") {
   const std::vector<float> original = x;
   eq.set_band(0, df::Biquad::peaking(48000, 1000, 1.0, 6.0));
   eq.process(x);
-  float largest = 0.0f;
+  float largest = 0.0F;
   for (std::size_t i = 1; i < x.size(); ++i) {
-    largest = std::max(largest, std::fabs(x[i] - x[i - 1]));
+    largest = std::max(largest, std::fabs(x.at(i) - x.at(i - 1)));
   }
-  CHECK(largest < 0.2f);
+  CHECK(largest < 0.2F);
   CHECK(rms(x, 3600, 1200) > 1.5 * rms(original, 3600, 1200));
 }
 
@@ -295,12 +317,12 @@ TEST_CASE("equalizer reaches the target after the ramp", "[equalizer]") {
   df::Equalizer eq(1, 10);
   const df::Coefficients c = df::Biquad::peaking(48000, 1000, 1.0, 6.0);
   eq.set_band(0, c);
-  std::vector<float> warm(10, 0.0f);
+  std::vector<float> warm(10, 0.0F);
   eq.process(warm);
   std::vector<float> in = sine(9600, 1000.0, 48000.0, 0.5);
   const std::vector<float> ref = in;
   eq.process(in);
-  CHECK(std::fabs(20.0 * std::log10(rms(in, 4800, 4800) / rms(ref, 4800, 4800)) - 6.0) < 0.05);
+  CHECK(std::fabs((20.0 * std::log10(rms(in, 4800, 4800) / rms(ref, 4800, 4800))) - 6.0) < 0.05);
 }
 
 TEST_CASE("Resampler(44100, 48000) reduces the ratio", "[resampler]") {
@@ -325,8 +347,8 @@ TEST_CASE("resampled sine keeps its frequency with SNR over 80 dB", "[resampler]
   double ss = 0.0;
   for (std::size_t i = 0; i < n; ++i) {
     const double ph = 2.0 * kPi * 1000.0 * static_cast<double>(skip + i) / 48000.0;
-    sc += static_cast<double>(out[skip + i]) * std::cos(ph);
-    ss += static_cast<double>(out[skip + i]) * std::sin(ph);
+    sc += static_cast<double>(out.at(skip + i)) * std::cos(ph);
+    ss += static_cast<double>(out.at(skip + i)) * std::sin(ph);
   }
   const double a = 2.0 * sc / static_cast<double>(n);
   const double b = 2.0 * ss / static_cast<double>(n);
@@ -334,8 +356,8 @@ TEST_CASE("resampled sine keeps its frequency with SNR over 80 dB", "[resampler]
   double noise = 0.0;
   for (std::size_t i = 0; i < n; ++i) {
     const double ph = 2.0 * kPi * 1000.0 * static_cast<double>(skip + i) / 48000.0;
-    const double fit = a * std::cos(ph) + b * std::sin(ph);
-    const double err = static_cast<double>(out[skip + i]) - fit;
+    const double fit = (a * std::cos(ph)) + (b * std::sin(ph));
+    const double err = static_cast<double>(out.at(skip + i)) - fit;
     signal += fit * fit;
     noise += err * err;
   }
@@ -368,17 +390,18 @@ TEST_CASE("resampler streaming, other ratios, reset and errors", "[resampler]") 
   CHECK_THROWS_AS(df::Resampler(44100, 0), df::FilterError);
   CHECK_THROWS_AS(df::Resampler(1, 100000), df::FilterError);
   df::Resampler r(1, 2);
-  const std::vector<float> huge(4194305, 0.0f);
+  const std::vector<float> huge(4194305, 0.0F);
   CHECK_THROWS_AS(static_cast<void>(r.process(huge)), df::FilterError);
 }
 
 TEST_CASE("output_count matches the actual output size", "[resampler]") {
-  const std::array<std::array<std::uint32_t, 2>, 5> rates = {
-      {{44100, 48000}, {48000, 44100}, {8000, 48000}, {48000, 8000}, {22050, 44100}}};
+  const std::vector<std::array<std::uint32_t, 2>> rates = {
+      {44100, 48000}, {48000, 44100}, {8000, 48000}, {48000, 8000}, {22050, 44100},
+  };
   for (const auto& rr : rates) {
     for (const std::size_t block : {std::size_t{1}, std::size_t{97}, std::size_t{5000}}) {
-      df::Resampler r(rr[0], rr[1]);
-      const std::vector<float> in = sine(5000, 300.0, rr[0], 0.5);
+      df::Resampler r(rr.at(0), rr.at(1));
+      const std::vector<float> in = sine(5000, 300.0, rr.at(0), 0.5);
       std::uint64_t total = 0;
       for (std::size_t i = 0; i < in.size(); i += block) {
         total += r.process(std::span<const float>(in).subspan(i, std::min(block, in.size() - i))).size();
@@ -398,7 +421,7 @@ TEST_CASE("equalizer ramp between extreme designs stays bounded", "[equalizer]")
   eq.process(x);
   for (const float v : x) {
     CHECK(std::isfinite(v));
-    CHECK(std::fabs(v) < 100.0f);
+    CHECK(std::fabs(v) < 100.0F);
   }
 }
 
@@ -419,4 +442,3 @@ TEST_CASE("ratio 147/160", "[resampler]") {
   CHECK(r.numerator() == 147);
   CHECK(r.denominator() == 160);
 }
-// NOLINTEND(readability-uppercase-literal-suffix,cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,readability-math-missing-parentheses,bugprone-signed-bitwise,readability-isolate-declaration,readability-trailing-comma,bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)

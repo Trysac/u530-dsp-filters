@@ -1,4 +1,3 @@
-// NOLINTBEGIN(modernize-use-designated-initializers,readability-math-missing-parentheses,modernize-use-auto,cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,readability-trailing-comma)
 #include "trysac/dsp_filters/filters.hpp"
 
 #include <algorithm>
@@ -45,7 +44,7 @@ Prepared prepare(double sample_rate, double frequency, double q) {
   }
   const double w0 = 2.0 * kPi * frequency / sample_rate;
   const double s = std::sin(w0);
-  return {std::cos(w0), s, s / (2.0 * q)};
+  return {.cos_w0 = std::cos(w0), .sin_w0 = s, .alpha = s / (2.0 * q)};
 }
 
 void check_gain(double gain_db) {
@@ -55,7 +54,7 @@ void check_gain(double gain_db) {
 }
 
 Coefficients make(double b0, double b1, double b2, double a0, double a1, double a2) {
-  return Coefficients{b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0};
+  return Coefficients{.b0 = b0 / a0, .b1 = b1 / a0, .b2 = b2 / a0, .a1 = a1 / a0, .a2 = a2 / a0};
 }
 
 bool finite(const Coefficients& c) {
@@ -84,8 +83,8 @@ double magnitude_db(const Coefficients& c, double frequency, double sample_rate)
   const double w = 2.0 * kPi * frequency / sample_rate;
   const std::complex<double> z1 = std::polar(1.0, -w);
   const std::complex<double> z2 = z1 * z1;
-  const std::complex<double> num = c.b0 + c.b1 * z1 + c.b2 * z2;
-  const std::complex<double> den = 1.0 + c.a1 * z1 + c.a2 * z2;
+  const std::complex<double> num = c.b0 + (c.b1 * z1) + (c.b2 * z2);
+  const std::complex<double> den = 1.0 + (c.a1 * z1) + (c.a2 * z2);
   return kDecibelScale * std::log10(std::abs(num) / std::abs(den));
 }
 
@@ -127,8 +126,8 @@ Coefficients Biquad::peaking(double sample_rate, double frequency, double q, dou
   const Prepared p = prepare(sample_rate, frequency, q);
   check_gain(gain_db);
   const double a = std::pow(10.0, gain_db / kAmplitudeDivisor);
-  return make(1.0 + p.alpha * a, -2.0 * p.cos_w0, 1.0 - p.alpha * a, 1.0 + p.alpha / a, -2.0 * p.cos_w0,
-              1.0 - p.alpha / a);
+  return make(1.0 + (p.alpha * a), -2.0 * p.cos_w0, 1.0 - (p.alpha * a), 1.0 + (p.alpha / a), -2.0 * p.cos_w0,
+              1.0 - (p.alpha / a));
 }
 
 Coefficients Biquad::low_shelf(double sample_rate, double frequency, double q, double gain_db) {
@@ -137,9 +136,9 @@ Coefficients Biquad::low_shelf(double sample_rate, double frequency, double q, d
   const double a = std::pow(10.0, gain_db / kAmplitudeDivisor);
   const double t = 2.0 * std::sqrt(a) * p.alpha;
   const double c = p.cos_w0;
-  return make(a * ((a + 1.0) - (a - 1.0) * c + t), 2.0 * a * ((a - 1.0) - (a + 1.0) * c),
-              a * ((a + 1.0) - (a - 1.0) * c - t), (a + 1.0) + (a - 1.0) * c + t, -2.0 * ((a - 1.0) + (a + 1.0) * c),
-              (a + 1.0) + (a - 1.0) * c - t);
+  return make(a * ((a + 1.0) - ((a - 1.0) * c) + t), 2.0 * a * ((a - 1.0) - ((a + 1.0) * c)),
+              a * ((a + 1.0) - ((a - 1.0) * c) - t), (a + 1.0) + ((a - 1.0) * c) + t,
+              -2.0 * ((a - 1.0) + ((a + 1.0) * c)), (a + 1.0) + ((a - 1.0) * c) - t);
 }
 
 Coefficients Biquad::high_shelf(double sample_rate, double frequency, double q, double gain_db) {
@@ -148,16 +147,16 @@ Coefficients Biquad::high_shelf(double sample_rate, double frequency, double q, 
   const double a = std::pow(10.0, gain_db / kAmplitudeDivisor);
   const double t = 2.0 * std::sqrt(a) * p.alpha;
   const double c = p.cos_w0;
-  return make(a * ((a + 1.0) + (a - 1.0) * c + t), -2.0 * a * ((a - 1.0) + (a + 1.0) * c),
-              a * ((a + 1.0) + (a - 1.0) * c - t), (a + 1.0) - (a - 1.0) * c + t, 2.0 * ((a - 1.0) - (a + 1.0) * c),
-              (a + 1.0) - (a - 1.0) * c - t);
+  return make(a * ((a + 1.0) + ((a - 1.0) * c) + t), -2.0 * a * ((a - 1.0) + ((a + 1.0) * c)),
+              a * ((a + 1.0) + ((a - 1.0) * c) - t), (a + 1.0) - ((a - 1.0) * c) + t,
+              2.0 * ((a - 1.0) - ((a + 1.0) * c)), (a + 1.0) - ((a - 1.0) * c) - t);
 }
 
 float Biquad::process_sample(float x) noexcept {
-  const double in = static_cast<double>(x);
-  const double y = coefficients_.b0 * in + z1_;
-  z1_ = coefficients_.b1 * in - coefficients_.a1 * y + z2_;
-  z2_ = coefficients_.b2 * in - coefficients_.a2 * y;
+  const auto in = static_cast<double>(x);
+  const double y = (coefficients_.b0 * in) + z1_;
+  z1_ = ((coefficients_.b1 * in) - (coefficients_.a1 * y)) + z2_;
+  z2_ = (coefficients_.b2 * in) - (coefficients_.a2 * y);
   if (std::fabs(z1_) < kStateFloor) {
     z1_ = 0.0;
   }
@@ -200,7 +199,7 @@ void Equalizer::set_band(std::size_t index, const Coefficients& target) {
   if (!is_stable(target)) {
     throw FilterError("invalid_coefficients", "coefficients must be finite and stable");
   }
-  Band& band = bands_[index];
+  Band& band = bands_.at(index);
   band.target = target;
   if (ramp_ == 0) {
     band.current = target;
@@ -208,10 +207,14 @@ void Equalizer::set_band(std::size_t index, const Coefficients& target) {
     band.filter.set_coefficients(target);
     return;
   }
-  const double n = static_cast<double>(ramp_);
-  band.step = Coefficients{(target.b0 - band.current.b0) / n, (target.b1 - band.current.b1) / n,
-                           (target.b2 - band.current.b2) / n, (target.a1 - band.current.a1) / n,
-                           (target.a2 - band.current.a2) / n};
+  const auto n = static_cast<double>(ramp_);
+  band.step = Coefficients{
+      .b0 = (target.b0 - band.current.b0) / n,
+      .b1 = (target.b1 - band.current.b1) / n,
+      .b2 = (target.b2 - band.current.b2) / n,
+      .a1 = (target.a1 - band.current.a1) / n,
+      .a2 = (target.a2 - band.current.a2) / n,
+  };
   band.remaining = ramp_;
 }
 
@@ -259,18 +262,19 @@ Resampler::Resampler(std::uint32_t in_rate, std::uint32_t out_rate) {
   const std::uint64_t ratio = std::max<std::uint64_t>(1, (down_ + up_ - 1) / up_);
   half_ = kHalfTaps * ratio;
   const std::uint64_t centre = half_ * up_;
-  const std::uint64_t length = 2 * centre + 1;
+  const std::uint64_t length = (2 * centre) + 1;
   const double cutoff =
-      kPassband * std::min(1.0, static_cast<double>(up_) / static_cast<double>(down_)) / static_cast<double>(up_);
+      (kPassband * std::min(1.0, static_cast<double>(up_) / static_cast<double>(down_))) / static_cast<double>(up_);
   taps_.resize(length);
   double sum = 0.0;
   for (std::uint64_t k = 0; k < length; ++k) {
     const double t = static_cast<double>(k) - static_cast<double>(centre);
     const double ideal = (k == centre) ? 2.0 * cutoff : std::sin(2.0 * kPi * cutoff * t) / (kPi * t);
     const double phase = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(length - 1);
-    const double window = kBh0 - kBh1 * std::cos(phase) + kBh2 * std::cos(2.0 * phase) - kBh3 * std::cos(3.0 * phase);
-    taps_[k] = ideal * window;
-    sum += taps_[k];
+    const double window =
+        kBh0 - (kBh1 * std::cos(phase)) + (kBh2 * std::cos(2.0 * phase)) - (kBh3 * std::cos(3.0 * phase));
+    taps_.at(k) = ideal * window;
+    sum += taps_.at(k);
   }
   const double scale = static_cast<double>(up_) / sum;
   for (double& tap : taps_) {
@@ -285,7 +289,7 @@ std::uint64_t Resampler::denominator() const noexcept { return up_; }
 std::size_t Resampler::latency() const noexcept { return static_cast<std::size_t>(half_); }
 
 std::uint64_t Resampler::output_count(std::uint64_t input_samples) const noexcept {
-  return (input_samples * up_ + down_ - 1) / down_;
+  return ((input_samples * up_) + down_ - 1) / down_;
 }
 
 std::vector<float> Resampler::process(std::span<const float> input) {
@@ -299,7 +303,7 @@ std::vector<float> Resampler::process(std::span<const float> input) {
     return (u + 1 <= length) ? 0 : (u - length + up_) / up_;
   };
   std::vector<float> out;
-  out.reserve(input.size() * up_ / down_ + 2);
+  out.reserve(((input.size() * up_) / down_) + 2);
   for (;;) {
     const std::uint64_t u = next_ * down_;
     const std::uint64_t last = u / up_;
@@ -308,7 +312,7 @@ std::vector<float> Resampler::process(std::span<const float> input) {
     }
     double acc = 0.0;
     for (std::uint64_t i = first_input(u); i <= last; ++i) {
-      acc += taps_[u - i * up_] * static_cast<double>(buffer_[i - base_]);
+      acc += taps_.at(u - (i * up_)) * static_cast<double>(buffer_.at(i - base_));
     }
     out.push_back(static_cast<float>(acc));
     ++next_;
@@ -329,4 +333,3 @@ void Resampler::reset() noexcept {
 }
 
 }  // namespace trysac::dsp_filters
-// NOLINTEND(modernize-use-designated-initializers,readability-math-missing-parentheses,modernize-use-auto,cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,readability-trailing-comma)
